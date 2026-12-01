@@ -118,3 +118,7 @@ export async function searchUSDAFoods(query: string) {
 
   return data?.foods ?? [];
 }
+
+export interface RestaurantWithDistance extends Restaurant {
+  distance: number;
+}

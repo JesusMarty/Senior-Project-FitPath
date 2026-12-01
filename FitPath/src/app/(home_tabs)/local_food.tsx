@@ -18,13 +18,13 @@ import {
 
 import * as Location from "expo-location";
 
-import RestaurantMap from "@/components/local-food/RestaurantMap";
 
 import {
   Restaurant,
   Meal,
   getNearbyRestaurants,
   getRestaurantMeals,
+  RestaurantWithDistance,
   addCommunityMeal,
   searchUSDAFoods,
 } from "@/services/localFoodService";
@@ -63,10 +63,8 @@ function distanceBetween(
 }
 
 export default function Local_Food() {
-  const [latitude, setLatitude] = useState<number | null>(null);
-  const [longitude, setLongitude] = useState<number | null>(null);
 
-  const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
+  const [restaurants, setRestaurants] = useState<RestaurantWithDistance[]>([]);
   const [selectedRestaurant, setSelectedRestaurant] =
     useState<Restaurant | null>(null);
 
@@ -119,28 +117,19 @@ export default function Local_Food() {
       const lat = location.coords.latitude;
       const lon = location.coords.longitude;
 
-      setLatitude(lat);
-      setLongitude(lon);
+      const nearby: Restaurant[] = await getNearbyRestaurants(lat, lon);
 
-      const nearby: Restaurant[] =
-  await getNearbyRestaurants(lat, lon);
-
-  const sorted = nearby
-    .map((restaurant: Restaurant) => ({
-      ...restaurant,
-      distance: distanceBetween(
-        lat,
-        lon,
-        restaurant.latitude,
-        restaurant.longitude
-      ),
-    }))
-    .sort(
-      (
-        a: Restaurant & { distance: number },
-        b: Restaurant & { distance: number }
-      ) => a.distance - b.distance
-    );
+      const sorted: RestaurantWithDistance[] = nearby
+      .map((restaurant) => ({
+        ...restaurant,
+        distance: distanceBetween(
+          lat,
+          lon,
+          restaurant.latitude,
+          restaurant.longitude
+        ),
+      }))
+      .sort((a, b) => a.distance - b.distance);
 
       setRestaurants(sorted);
 
@@ -368,78 +357,64 @@ export default function Local_Food() {
         Find healthier meals at restaurants near you.
       </Text>
 
-      <TextInput
-        style={styles.input}
-        placeholder="Search nearby restaurants"
-        value={query}
-        onChangeText={setQuery}
-      />
+      
+    <TextInput
+      style={styles.input}
+      placeholder="Search nearby restaurants"
+      value={query}
+      onChangeText={setQuery}
+    />
 
-      {latitude !== null && longitude !== null && (
-        <>
-          <Text style={styles.sectionTitle}>
-            Restaurants near you
+    <View style={styles.rowBetween}>
+      <Text style={styles.sectionTitle}>
+        Nearby Restaurants
+      </Text>
+
+      <Pressable onPress={loadNearbyRestaurants}>
+        <Text style={styles.link}>Refresh</Text>
+      </Pressable>
+    </View>
+
+    {filteredRestaurants.map((restaurant) => (
+      <Pressable
+        key={restaurant.placeId}
+        style={[
+          styles.restaurantCard,
+          selectedRestaurant?.placeId === restaurant.placeId &&
+            styles.selectedCard,
+        ]}
+        onPress={() => selectRestaurant(restaurant)}
+      >
+        <View style={styles.restaurantIcon}>
+          <Text style={styles.restaurantIconText}>🍽️</Text>
+        </View>
+
+        <View style={styles.restaurantInfo}>
+          <Text style={styles.restaurantName}>
+            {restaurant.name}
           </Text>
 
-          <RestaurantMap
-            latitude={latitude}
-            longitude={longitude}
-            restaurants={filteredRestaurants}
-            selectedPlaceId={selectedRestaurant?.placeId}
-            onSelectRestaurant={selectRestaurant}
-          />
-        </>
-      )}
+          <Text style={styles.muted}>
+            {restaurant.type} • {restaurant.distance.toFixed(1)} mi
+          </Text>
 
-      <View style={styles.rowBetween}>
-        <Text style={styles.sectionTitle}>
-          Nearby Restaurants
-        </Text>
-
-        <Pressable onPress={loadNearbyRestaurants}>
-          <Text style={styles.link}>Refresh</Text>
-        </Pressable>
-      </View>
-
-      {filteredRestaurants.map((restaurant: any) => (
-        <Pressable
-          key={restaurant.placeId}
-          style={[
-            styles.restaurantCard,
-            selectedRestaurant?.placeId === restaurant.placeId &&
-              styles.selectedCard,
-          ]}
-          onPress={() => selectRestaurant(restaurant)}
-        >
-          <View style={styles.restaurantIcon}>
-            <Text style={styles.restaurantIconText}>🍽️</Text>
-          </View>
-
-          <View style={styles.restaurantInfo}>
-            <Text style={styles.restaurantName}>
-              {restaurant.name}
+          {!!restaurant.address && (
+            <Text style={styles.small}>
+              {restaurant.address}
             </Text>
+          )}
+        </View>
 
-            <Text style={styles.muted}>
-              {restaurant.type} • {restaurant.distance.toFixed(1)} mi
-            </Text>
+        <Text style={styles.chevron}>›</Text>
+      </Pressable>
+    ))}
 
-            {!!restaurant.address && (
-              <Text style={styles.small}>
-                {restaurant.address}
-              </Text>
-            )}
-          </View>
+    {filteredRestaurants.length === 0 && (
+      <Text style={styles.muted}>
+        No restaurants found. Try another search.
+      </Text>
+    )}
 
-          <Text style={styles.chevron}>›</Text>
-        </Pressable>
-      ))}
-
-      {filteredRestaurants.length === 0 && (
-        <Text style={styles.muted}>
-          No restaurants found. Try another search.
-        </Text>
-      )}
 
       {selectedRestaurant && (
         <View style={styles.mealSection}>

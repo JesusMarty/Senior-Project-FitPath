@@ -12,19 +12,20 @@ export type Restaurant = {
   website: string | null;
 };
 
-export type Meal = {
+export interface Meal {
   id: string;
-  osm_place_id: string;
-  restaurant_name: string;
   meal_name: string;
   calories: number;
   protein_g: number;
   carbs_g: number;
   fat_g: number;
   source_type: "official" | "community";
-  nutrition_source: string;
-  source_url: string | null;
-};
+  order_instructions: string | null;
+
+  average_rating: number;
+  rating_count: number;
+  user_rating: number | null;
+}
 
 export async function getNearbyRestaurants(
   latitude: number,
@@ -82,7 +83,8 @@ export async function addCommunityMeal(meal: {
   protein_g: number;
   carbs_g: number;
   fat_g: number;
-  nutrition_source: string;
+  order_instructions?: string;
+  nutrition_source?: string;
   source_url?: string;
 }) {
   const {
@@ -100,6 +102,7 @@ export async function addCommunityMeal(meal: {
       source_type: "community",
       submitted_by: user.id,
       is_approved: false,
+      order_instructions: meal.order_instructions ?? null,
     });
 
   if (error) throw error;
@@ -121,4 +124,38 @@ export async function searchUSDAFoods(query: string) {
 
 export interface RestaurantWithDistance extends Restaurant {
   distance: number;
+}
+
+export async function rateMeal(
+  mealId: string,
+  rating: number
+) {
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+    throw new Error("Rating must be between 1 and 5.");
+  }
+
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    throw new Error("Please sign in to rate a meal.");
+  }
+
+  const { error } = await supabase
+    .from("local_food_meal_ratings")
+    .upsert(
+      {
+        meal_id: mealId,
+        user_id: user.id,
+        rating,
+        updated_at: new Date().toISOString(),
+      },
+      {
+        onConflict: "meal_id,user_id",
+      }
+    );
+
+  if (error) throw error;
 }

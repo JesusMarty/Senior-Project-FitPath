@@ -20,13 +20,13 @@ import * as Location from "expo-location";
 
 
 import {
-  Restaurant,
-  Meal,
   getNearbyRestaurants,
   getRestaurantMeals,
-  RestaurantWithDistance,
   addCommunityMeal,
-  searchUSDAFoods,
+  rateMeal,
+  type Restaurant,
+  type Meal,
+  type RestaurantWithDistance,
 } from "@/services/localFoodService";
 
 const COLORS = {
@@ -88,13 +88,9 @@ export default function Local_Food() {
   const [protein, setProtein] = useState("");
   const [carbs, setCarbs] = useState("");
   const [fat, setFat] = useState("");
-  const [nutritionSource, setNutritionSource] =
-    useState("user_estimate");
-  const [sourceUrl, setSourceUrl] = useState("");
 
-  const [usdaQuery, setUsdaQuery] = useState("");
-  const [usdaResults, setUsdaResults] = useState<any[]>([]);
-  const [searchingUSDA, setSearchingUSDA] = useState(false);
+  const [orderInstructions, setOrderInstructions] = useState("");
+  const [ratingInProgress, setRatingInProgress] = useState<string | null>(null);
 
   const loadNearbyRestaurants = async () => {
     try {
@@ -133,9 +129,14 @@ export default function Local_Food() {
 
       setRestaurants(sorted);
 
-    } catch (err: any) {
-      setError(err.message ?? "Unable to load restaurants.");
-    } finally {
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : "An unexpected error occurred.";
+
+      setError(message);
+    }finally {
       setLoading(false);
     }
   };
@@ -155,12 +156,14 @@ export default function Local_Food() {
       );
 
       setMeals(result);
-    } catch (err: any) {
-      Alert.alert(
-        "Nutrition error",
-        err.message ?? "Unable to load meals."
-      );
-    } finally {
+    } catch (err: unknown) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : "Unable to load meals.";
+
+        Alert.alert("Nutrition error", message);
+      }finally {
       setLoadingMeals(false);
     }
   };
@@ -196,55 +199,14 @@ export default function Local_Food() {
   }, [meals, lowCalories, highProtein, lowCarbs, lowFat]);
 
   const resetMealForm = () => {
-    setMealName("");
-    setCalories("");
-    setProtein("");
-    setCarbs("");
-    setFat("");
-    setNutritionSource("user_estimate");
-    setSourceUrl("");
-    setUsdaQuery("");
-    setUsdaResults([]);
+  setMealName("");
+  setCalories("");
+  setProtein("");
+  setCarbs("");
+  setFat("");
+  setOrderInstructions("");
   };
 
-  const findUSDAFood = async () => {
-    if (usdaQuery.trim().length < 2) {
-      Alert.alert("Search", "Enter a food name first.");
-      return;
-    }
-
-    try {
-      setSearchingUSDA(true);
-
-      const results = await searchUSDAFoods(usdaQuery);
-
-      setUsdaResults(results);
-
-      if (!results.length) {
-        Alert.alert("No results", "No matching foods found.");
-      }
-    } catch (err: any) {
-      Alert.alert(
-        "USDA search failed",
-        err.message ?? "Please try again."
-      );
-    } finally {
-      setSearchingUSDA(false);
-    }
-  };
-
-  const selectUSDAFood = (food: any) => {
-    setMealName(food.name);
-    setCalories(String(Math.round(food.calories)));
-    setProtein(String(food.protein));
-    setCarbs(String(food.carbs));
-    setFat(String(food.fat));
-    setNutritionSource("usda");
-    setSourceUrl(
-      `https://fdc.nal.usda.gov/food-details/${food.fdcId}/nutrients`
-    );
-    setUsdaResults([]);
-  };
 
   const submitMeal = async () => {
     if (!selectedRestaurant) return;
@@ -273,16 +235,15 @@ export default function Local_Food() {
 
     try {
       await addCommunityMeal({
-        osm_place_id: selectedRestaurant.placeId,
-        restaurant_name: selectedRestaurant.name,
-        meal_name: mealName.trim(),
-        calories: values[0],
-        protein_g: values[1],
-        carbs_g: values[2],
-        fat_g: values[3],
-        nutrition_source: nutritionSource,
-        source_url: sourceUrl.trim() || undefined,
-      });
+      osm_place_id: selectedRestaurant.placeId,
+      restaurant_name: selectedRestaurant.name,
+      meal_name: mealName.trim(),
+      calories: values[0],
+      protein_g: values[1],
+      carbs_g: values[2],
+      fat_g: values[3],
+      order_instructions: orderInstructions.trim(),
+    });
 
       Alert.alert(
         "Meal submitted",
@@ -487,7 +448,7 @@ export default function Local_Food() {
           {loadingMeals ? (
             <ActivityIndicator color={COLORS.primary} />
           ) : filteredMeals.length > 0 ? (
-            filteredMeals.map((meal) => (
+              filteredMeals.map((meal) => (
               <View key={meal.id} style={styles.mealCard}>
                 <Text style={styles.mealName}>
                   {meal.meal_name}
@@ -507,9 +468,70 @@ export default function Local_Food() {
                   {meal.source_type === "official"
                     ? "Official restaurant nutrition"
                     : "Community submitted"}
-                  {" • "}
-                  {meal.nutrition_source.replace("_", " ")}
                 </Text>
+
+                {!!meal.order_instructions && (
+                  <View style={styles.instructionsBox}>
+                    <Text style={styles.filterHeading}>
+                      How to order
+                    </Text>
+
+                    <Text style={styles.instructionsText}>
+                      {meal.order_instructions}
+                    </Text>
+                  </View>
+                )}
+
+                <View style={styles.ratingSection}>
+                  <Text style={styles.filterHeading}>
+                    Information Reliability
+                  </Text>
+
+                  <Text style={styles.ratingSummary}>
+                    {meal.rating_count > 0
+                      ? `${meal.average_rating.toFixed(1)} / 5 (${meal.rating_count} ratings)`
+                      : "Not rated yet"}
+                  </Text>
+
+                  <View style={styles.starRow}>
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <Pressable
+                        key={star}
+                        disabled={ratingInProgress === meal.id}
+                        onPress={async () => {
+                          try {
+                            setRatingInProgress(meal.id);
+
+                            await rateMeal(meal.id, star);
+
+                            const updated = await getRestaurantMeals(
+                              selectedRestaurant!.placeId
+                            );
+
+                            setMeals(updated);
+                          } catch (err) {
+                            const message =
+                              err instanceof Error
+                                ? err.message
+                                : "Unable to submit rating.";
+
+                            Alert.alert("Rating failed", message);
+                          } finally {
+                            setRatingInProgress(null);
+                          }
+                        }}
+                      >
+                        <Text style={styles.star}>
+                          {star <= (meal.user_rating ?? 0) ? "★" : "☆"}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+
+                  <Text style={styles.small}>
+                    Tap a star to rate how reliable this information is.
+                  </Text>
+                </View>
               </View>
             ))
           ) : (
@@ -530,6 +552,7 @@ export default function Local_Food() {
         </View>
       )}
 
+      
       <Modal
         visible={modalVisible}
         animationType="slide"
@@ -553,57 +576,8 @@ export default function Local_Food() {
             </Text>
 
             <Text style={styles.filterHeading}>
-              Find nutrition using USDA
+              Meal Details
             </Text>
-
-            <TextInput
-              style={styles.input}
-              placeholder="Search a food or meal"
-              value={usdaQuery}
-              onChangeText={setUsdaQuery}
-            />
-
-            <Pressable
-              style={styles.secondaryButton}
-              onPress={findUSDAFood}
-              disabled={searchingUSDA}
-            >
-              <Text style={styles.secondaryButtonText}>
-                {searchingUSDA
-                  ? "Searching..."
-                  : "Search USDA Foods"}
-              </Text>
-            </Pressable>
-
-            {usdaResults.map((food) => (
-              <Pressable
-                key={food.fdcId}
-                style={styles.usdaResult}
-                onPress={() => selectUSDAFood(food)}
-              >
-                <Text style={styles.restaurantName}>
-                  {food.name}
-                </Text>
-
-                <Text style={styles.small}>
-                  {food.brand ?? "USDA food"}
-                  {" • "}
-                  {food.calories} cal
-                  {" • "}
-                  {food.protein}g protein
-                </Text>
-
-                {food.servingSize != null && (
-                  <Text style={styles.small}>
-                    Serving: {food.servingSize} {food.servingUnit ?? ""}
-                  </Text>
-                )}
-
-                <Text style={styles.link}>Select food</Text>
-              </Pressable>
-            ))}
-
-            <Text style={styles.filterHeading}>Meal Details</Text>
 
             <FormField
               label="Meal Name"
@@ -641,63 +615,30 @@ export default function Local_Food() {
             />
 
             <Text style={styles.filterHeading}>
-              Nutrition source
+              Ordering Instructions
             </Text>
 
-            <View style={styles.filters}>
-              <Pressable
-                style={[
-                  styles.filterChip,
-                  nutritionSource === "user_estimate" &&
-                    styles.filterChipActive,
-                ]}
-                onPress={() => setNutritionSource("user_estimate")}
-              >
-                <Text style={styles.filterText}>
-                  User estimate
-                </Text>
-              </Pressable>
+            <Text style={styles.small}>
+              Tell other users how to order this meal and
+              what modifications make it healthier.
+            </Text>
 
-              <Pressable
-                style={[
-                  styles.filterChip,
-                  nutritionSource === "usda" &&
-                    styles.filterChipActive,
-                ]}
-                onPress={() => setNutritionSource("usda")}
-              >
-                <Text style={styles.filterText}>
-                  USDA
-                </Text>
-              </Pressable>
-
-              <Pressable
-                style={[
-                  styles.filterChip,
-                  nutritionSource === "restaurant_menu" &&
-                    styles.filterChipActive,
-                ]}
-                onPress={() =>
-                  setNutritionSource("restaurant_menu")
-                }
-              >
-                <Text style={styles.filterText}>
-                  Restaurant menu
-                </Text>
-              </Pressable>
-            </View>
-
-            <FormField
-              label="Nutrition source URL (optional)"
-              value={sourceUrl}
-              setter={setSourceUrl}
-              placeholder="https://..."
+            <TextInput
+              style={[
+                styles.input,
+                styles.instructionsInput,
+              ]}
+              placeholder="Example: Order grilled chicken instead of fried and ask for dressing on the side."
+              value={orderInstructions}
+              onChangeText={setOrderInstructions}
+              multiline
+              numberOfLines={5}
+              textAlignVertical="top"
             />
 
             <Text style={styles.small}>
-              Community submissions require approval before they
-              become visible to other users. Selecting Restaurant
-              Menu does not automatically make a submission official.
+              Community submissions require approval before
+              they become visible to other users.
             </Text>
 
             <Pressable
@@ -716,7 +657,9 @@ export default function Local_Food() {
                 resetMealForm();
               }}
             >
-              <Text style={styles.cancelText}>Cancel</Text>
+              <Text style={styles.cancelText}>
+                Cancel
+              </Text>
             </Pressable>
           </ScrollView>
         </KeyboardAvoidingView>
@@ -1013,5 +956,45 @@ const styles = StyleSheet.create({
   cancelText: {
     color: COLORS.primary,
     fontWeight: "bold",
+  },
+  instructionsInput: {
+  minHeight: 110,
+  textAlignVertical: "top",
+  },
+  instructionsBox: {
+    backgroundColor: "#F4E7DF",
+    padding: 12,
+    borderRadius: 10,
+    marginTop: 14,
+  },
+
+  instructionsText: {
+    color: COLORS.text,
+    fontSize: 13,
+    lineHeight: 20,
+  },
+
+  ratingSection: {
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+
+  ratingSummary: {
+    fontSize: 13,
+    color: COLORS.text,
+    fontWeight: "600",
+  },
+
+  starRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 8,
+  },
+
+  star: {
+    fontSize: 30,
+    color: COLORS.accent,
   },
 });

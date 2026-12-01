@@ -1,4 +1,3 @@
-
 {
   "editor.codeActionsOnSave": {
     "source.fixAll": "explicit",
@@ -7,6 +6,8 @@
   },
   "deno.enable": true,
   "deno.enablePaths": [
-    "./supabase/functions"
-  ]
+    "./FitPath/supabase/functions"
+  ],
+  "deno.config": "./supabase/functions/deno.json",
+  "deno.lint": true
 }

@@ -152,7 +152,7 @@ export default function Local_Food() {
 
     try {
       const result = await getRestaurantMeals(
-        restaurant.placeId
+        restaurant.name
       );
 
       setMeals(result);
@@ -209,55 +209,59 @@ export default function Local_Food() {
 
 
   const submitMeal = async () => {
-    if (!selectedRestaurant) return;
+    console.log("STEP 1: Submit button pressed");
 
-    const values = [
-      calories,
-      protein,
-      carbs,
-      fat,
-    ].map(Number);
+    if (!selectedRestaurant) {
+      console.log("ERROR: No restaurant selected");
+      return;
+    }
 
-    if (
-      !mealName.trim() ||
-      values.some((value) => !Number.isFinite(value) || value < 0) ||
-      !calories.trim() ||
-      !protein.trim() ||
-      !carbs.trim() ||
-      !fat.trim()
-    ) {
-      Alert.alert(
-        "Invalid information",
-        "Enter a meal name and valid non-negative nutrition values."
-      );
+    if (!mealName.trim()) {
+      console.log("ERROR: Meal name is empty");
+      Alert.alert("Missing Information", "Enter a meal name.");
       return;
     }
 
     try {
-      await addCommunityMeal({
-      osm_place_id: selectedRestaurant.placeId,
-      restaurant_name: selectedRestaurant.name,
-      meal_name: mealName.trim(),
-      calories: values[0],
-      protein_g: values[1],
-      carbs_g: values[2],
-      fat_g: values[3],
-      order_instructions: orderInstructions.trim(),
-    });
+      console.log("STEP 2: Preparing meal submission");
+
+      const values = [
+        Number(calories),
+        Number(protein),
+        Number(carbs),
+        Number(fat),
+      ];
+
+      console.log("STEP 3: Calling addCommunityMeal");
+
+      const result = await addCommunityMeal({
+        osm_place_id: selectedRestaurant.placeId,
+        restaurant_name: selectedRestaurant.name,
+        meal_name: mealName.trim(),
+        calories: values[0],
+        protein_g: values[1],
+        carbs_g: values[2],
+        fat_g: values[3],
+        order_instructions: orderInstructions.trim(),
+      });
+
+      console.log("STEP 4: Submission successful", result);
 
       Alert.alert(
-        "Meal submitted",
-        "Your meal was submitted for review. It will appear in the restaurant recommendations after approval."
+        "Success",
+        "Your meal was submitted for approval!"
       );
 
       setModalVisible(false);
       resetMealForm();
 
-    } catch (err: any) {
-      Alert.alert(
-        "Submission failed",
-        err.message ?? "Unable to submit meal."
-      );
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : String(err);
+
+      console.log("SUBMISSION FAILED:", message);
+
+      Alert.alert("Submission Failed", message);
     }
   };
 
@@ -505,7 +509,7 @@ export default function Local_Food() {
                             await rateMeal(meal.id, star);
 
                             const updated = await getRestaurantMeals(
-                              selectedRestaurant!.placeId
+                              selectedRestaurant!.name
                             );
 
                             setMeals(updated);

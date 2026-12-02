@@ -3,29 +3,97 @@ import {
   Text,
   Pressable,
   StyleSheet,
+  ScrollView,
+  ActivityIndicator,
 } from "react-native";
 
 import { router, useLocalSearchParams } from "expo-router";
-
 import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
 
+type ExperienceLevel = "Beginner" | "Intermediate" | "Advanced";
+
 export default function ExerciseSetup() {
   const { mode } = useLocalSearchParams<{
-  mode?: string;
-}>();
+    mode?: string;
+  }>();
 
-const isEditing = mode === "edit";
-  const [experience, setExperience] = useState("Beginner");
+  const isEditing = mode === "edit";
+
+  const [experience, setExperience] =
+    useState<ExperienceLevel>("Beginner");
+
   const [gymAccess, setGymAccess] = useState("Yes");
   const [loading, setLoading] = useState(true);
-const [saving, setSaving] = useState(false);
-const [message, setMessage] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const [loadFailed, setLoadFailed] = useState(false);
 
-useEffect(() => {
-  let active = true;
+  // Load existing exercise preferences
+  useEffect(() => {
+    let active = true;
 
-  const loadGymAccess = async () => {
+    const loadPreferences = async () => {
+      try {
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
+
+        if (authError) throw authError;
+
+        if (!user) {
+          router.replace("/login");
+          return;
+        }
+
+        const { data, error } = await supabase
+          .from("profiles")
+          .select("gym_access, experience_level")
+          .eq("id", user.id)
+          .maybeSingle();
+
+        if (error) throw error;
+
+        if (active && data) {
+          if (data.gym_access != null) {
+            setGymAccess(data.gym_access ? "Yes" : "No");
+          }
+
+          if (
+            data.experience_level === "Beginner" ||
+            data.experience_level === "Intermediate" ||
+            data.experience_level === "Advanced"
+          ) {
+            setExperience(data.experience_level);
+          }
+        }
+      } catch (error) {
+        console.error("Load exercise preferences error:", error);
+
+        if (active) {
+          setMessage("Unable to load exercise preferences. Please reopen this screen.");
+          setLoadFailed(true);
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    loadPreferences();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Save exercise preferences
+  const handleSave = async () => {
+    if (saving || loading || loadFailed) return;
+
+    setSaving(true);
+    setMessage("");
+
     try {
       const {
         data: { user },
@@ -33,125 +101,46 @@ useEffect(() => {
       } = await supabase.auth.getUser();
 
       if (authError) throw authError;
+
       if (!user) {
         router.replace("/login");
-        const handleSave = async () => {
-  if (saving || loading) return;
-
-  setSaving(true);
-  setMessage("");
-
-  try {
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError) throw authError;
-
-    if (!user) {
-      router.replace("/login");
-      return;
-    }
-
-    const { error } = await supabase
-      .from("profiles")
-      .upsert(
-        {
-          id: user.id,
-          gym_access: gymAccess === "Yes",
-        },
-        { onConflict: "id" }
-      );
-
-    if (error) throw error;
-
-    if (isEditing) {
-  router.replace("/(home_tabs)/account");
-} else {
-  router.push("/recommended-plan");
-}
-  } catch (error: any) {
-    console.error("Save gym access error:", error);
-    setMessage(
-      error?.message ?? "Unable to save gym access."
-    );
-  } finally {
-    setSaving(false);
-  }
-};
         return;
       }
 
-      const { data, error } = await supabase
+      const { error } = await supabase
         .from("profiles")
-        .select("gym_access")
-        .eq("id", user.id)
-        .maybeSingle();
+        .upsert(
+          {
+            id: user.id,
+            gym_access: gymAccess === "Yes",
+            experience_level: experience,
+          },
+          { onConflict: "id" }
+        );
 
       if (error) throw error;
 
-      if (active && data?.gym_access != null) {
-        setGymAccess(data.gym_access ? "Yes" : "No");
+      if (isEditing) {
+        router.replace("/(home_tabs)/account");
+      } else {
+        router.push("/recommended-plan");
       }
-    } catch (error) {
-      console.error("Load gym access error:", error);
-      if (active) {
-        setMessage("Unable to load gym access.");
-      }
+    } catch (error: any) {
+      console.error("Save exercise preferences error:", error);
+
+      setMessage(
+        error?.message ?? "Unable to save exercise preferences."
+      );
     } finally {
-      if (active) setLoading(false);
+      setSaving(false);
     }
   };
 
-  loadGymAccess();
-
-  return () => {
-    active = false;
-  };
-}, []);
-
-const handleSave = async () => {
-  if (saving || loading) return;
-
-  setSaving(true);
-  setMessage("");
-
-  try {
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError) throw authError;
-
-    if (!user) {
-      router.replace("/login");
-      return;
-    }
-
-    const { error } = await supabase
-      .from("profiles")
-      .update({
-        gym_access: gymAccess === "Yes",
-      })
-      .eq("id", user.id);
-
-    if (error) throw error;
-
-    router.push("/recommended-plan");
-  } catch (error: any) {
-    console.error("Save gym access error:", error);
-    setMessage(
-      error?.message ?? "Unable to save gym access."
-    );
-  } finally {
-    setSaving(false);
-  }
-};
   return (
-    <View style={styles.container}>
-
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.container}
+    >
       {/* Top section */}
       <View style={styles.topRow}>
         <Pressable
@@ -184,69 +173,31 @@ const handleSave = async () => {
       </Text>
 
       {/* Experience Level */}
-      <Text style={styles.label}>
-        Experience level
-      </Text>
+      <Text style={styles.label}>Experience level</Text>
 
       <View style={styles.experienceRow}>
-
-        <Pressable
-          style={[
-            styles.experienceOption,
-            experience === "Beginner" &&
-              styles.selectedExperience,
-          ]}
-          onPress={() => setExperience("Beginner")}
-        >
-          <Text
+        {(
+          ["Beginner", "Intermediate", "Advanced"] as ExperienceLevel[]
+        ).map((level) => (
+          <Pressable
+            key={level}
+            disabled={loading || saving || loadFailed}
             style={[
-              styles.experienceText,
-              experience === "Beginner" &&
-                styles.selectedExperienceText,
+              styles.experienceOption,
+              experience === level && styles.selectedExperience,
             ]}
+            onPress={() => setExperience(level)}
           >
-            Beginner
-          </Text>
-        </Pressable>
-
-        <Pressable
-          style={[
-            styles.experienceOption,
-            experience === "Intermediate" &&
-              styles.selectedExperience,
-          ]}
-          onPress={() => setExperience("Intermediate")}
-        >
-          <Text
-            style={[
-              styles.experienceText,
-              experience === "Intermediate" &&
-                styles.selectedExperienceText,
-            ]}
-          >
-            Intermediate
-          </Text>
-        </Pressable>
-
-        <Pressable
-          style={[
-            styles.experienceOption,
-            experience === "Advanced" &&
-              styles.selectedExperience,
-          ]}
-          onPress={() => setExperience("Advanced")}
-        >
-          <Text
-            style={[
-              styles.experienceText,
-              experience === "Advanced" &&
-                styles.selectedExperienceText,
-            ]}
-          >
-            Advanced
-          </Text>
-        </Pressable>
-
+            <Text
+              style={[
+                styles.experienceText,
+                experience === level && styles.selectedExperienceText,
+              ]}
+            >
+              {level}
+            </Text>
+          </Pressable>
+        ))}
       </View>
 
       {/* Gym Access */}
@@ -255,62 +206,59 @@ const handleSave = async () => {
       </Text>
 
       <View style={styles.gymRow}>
-
-        {/* Yes */}
-        <Pressable
-          style={[
-            styles.gymOption,
-            gymAccess === "Yes" &&
-              styles.selectedGym,
-          ]}
-          onPress={() => setGymAccess("Yes")}
-        >
-          <Text style={styles.gymText}>
-            {gymAccess === "Yes" ? "●" : "○"} Yes
-          </Text>
-        </Pressable>
-
-        {/* No */}
-        <Pressable
-          style={[
-            styles.gymOption,
-            gymAccess === "No" &&
-              styles.selectedGym,
-          ]}
-          onPress={() => setGymAccess("No")}
-        >
-          <Text style={styles.gymText}>
-            {gymAccess === "No" ? "●" : "○"} No
-          </Text>
-        </Pressable>
-
+        {["Yes", "No"].map((option) => (
+          <Pressable
+            key={option}
+            disabled={loading || saving || loadFailed}
+            style={[
+              styles.gymOption,
+              gymAccess === option && styles.selectedGym,
+            ]}
+            onPress={() => setGymAccess(option)}
+          >
+            <Text style={styles.gymText}>
+              {gymAccess === option ? "●" : "○"} {option}
+            </Text>
+          </Pressable>
+        ))}
       </View>
+
+      {/* Error message */}
+      {message !== "" && (
+        <Text style={styles.message}>{message}</Text>
+      )}
 
       {/* Continue */}
       <Pressable
-  style={styles.button}
-  onPress={handleSave}
-  disabled={saving || loading}
->
-  <Text style={styles.buttonText}>
-    {saving
-  ? "Saving..."
-  : isEditing
-  ? "Save Changes"
-  : "Build my plan"}
-  </Text>
-</Pressable>
-      
-    </View>
+        style={[
+          styles.button,
+          (saving || loading || loadFailed) && styles.disabledButton,
+        ]}
+        onPress={handleSave}
+        disabled={saving || loading || loadFailed}
+      >
+        {saving || loading ? (
+          <ActivityIndicator color="#fff" />
+        ) : (
+          <Text style={styles.buttonText}>
+            {isEditing ? "Save Changes" : "Build my plan"}
+          </Text>
+        )}
+      </Pressable>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  screen: {
     flex: 1,
     backgroundColor: "#fff",
+  },
+
+  container: {
     paddingHorizontal: 24,
     paddingTop: 60,
+    paddingBottom: 40,
   },
 
   topRow: {
@@ -432,12 +380,22 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
 
+  message: {
+    fontSize: 14,
+    color: "#d32f2f",
+    marginBottom: 12,
+  },
+
   button: {
     height: 50,
     backgroundColor: "#292929",
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
+  },
+
+  disabledButton: {
+    opacity: 0.6,
   },
 
   buttonText: {

@@ -1,4 +1,3 @@
-
 import { useCallback, useState } from "react";
 import {
   Text,
@@ -11,25 +10,28 @@ import {
 import { router, useFocusEffect } from "expo-router";
 import { supabase } from "../../lib/supabase";
 
-// Demo fitness data until database integration
-const data = {
-  consumed: 1500,
-  goal: 2500,
-  carbs: 100,
-  fat: 40,
-  protein: 80,
-  mealsEaten: 3,
-  mealsPlanned: 5,
-  workout: {
-    name: "Workout Name",
-    minutes: 35,
-    exercises: 7,
-    level: "Beginner",
-  },
-};
+const DAILY_CALORIE_GOAL = 2500;
+const MEALS_PLANNED = 4;
 
 const fmt = (n: number) =>
-  n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  Math.round(n).toLocaleString("en-US");
+
+const round = (n: number) =>
+  Math.round(n * 10) / 10;
+
+// Get today's local date range
+function getLocalDayRange() {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+
+  const end = new Date(start);
+  end.setDate(end.getDate() + 1);
+
+  return {
+    start: start.toISOString(),
+    end: end.toISOString(),
+  };
+}
 
 function MacroTile({
   value,
@@ -48,13 +50,24 @@ function MacroTile({
 
 export default function Home() {
   const [firstName, setFirstName] = useState("FitPath User");
+
   const [profile, setProfile] = useState<{
-  current_weight: number | null;
-  goal_weight: number | null;
-  fitness_goal: string | null;
-  workout_days: string[] | null;
-  gym_access: boolean | null;
-} | null>(null);
+    current_weight: number | null;
+    goal_weight: number | null;
+    fitness_goal: string | null;
+    workout_days: string[] | null;
+    gym_access: boolean | null;
+  } | null>(null);
+
+  const [nutrition, setNutrition] = useState({
+    consumed: 0,
+    carbs: 0,
+    fat: 0,
+    protein: 0,
+    mealsEaten: 0,
+  });
+
+  const [nutritionError, setNutritionError] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -65,8 +78,10 @@ export default function Home() {
       const loadUser = async () => {
         setLoading(true);
         setError("");
+        setNutritionError("");
 
         try {
+          // Get authenticated user
           const {
             data: { user },
             error: authError,
@@ -74,15 +89,12 @@ export default function Home() {
 
           if (!active) return;
 
-          if (authError) {
-            setError(authError.message);
-            return;
-          }
-
           if (!user) {
             router.replace("/login");
             return;
           }
+
+          if (authError) throw authError;
 
           const fullName =
             typeof user.user_metadata?.full_name === "string"
@@ -94,24 +106,85 @@ export default function Home() {
             : "FitPath User";
 
           setFirstName(name);
-          const { data: profileData, error: profileError } =
-  await supabase
-    .from("profiles")
-    .select(
-      "current_weight, goal_weight, fitness_goal, workout_days, gym_access"
-    )
-    .eq("id", user.id)
-    .maybeSingle();
 
-if (profileError) throw profileError;
+          // Load fitness profile
+          const {
+            data: profileData,
+            error: profileError,
+          } = await supabase
+            .from("profiles")
+            .select(
+              "current_weight, goal_weight, fitness_goal, workout_days, gym_access"
+            )
+            .eq("id", user.id)
+            .maybeSingle();
 
-if (active) {
-  setProfile(profileData);
-}
+          if (profileError) throw profileError;
+
+          if (!active) return;
+
+          setProfile(profileData);
+
+          // Load today's food records
+          const { start, end } = getLocalDayRange();
+
+          const {
+            data: foodLogs,
+            error: foodError,
+          } = await supabase
+            .from("food_logs")
+            .select(
+              "calories, protein_g, carbs_g, fat_g, meal_type"
+            )
+            .eq("user_id", user.id)
+            .gte("logged_at", start)
+            .lt("logged_at", end);
+
+          if (!active) return;
+
+          if (foodError) {
+            console.error("Food logs error:", foodError);
+            setNutritionError("Unable to load today's nutrition.");
+            return;
+          }
+
+          // Calculate daily nutrition totals
+          const logs = foodLogs ?? [];
+
+          const totals = logs.reduce(
+            (sum, item) => ({
+              consumed:
+                sum.consumed + Number(item.calories ?? 0),
+              protein:
+                sum.protein + Number(item.protein_g ?? 0),
+              carbs:
+                sum.carbs + Number(item.carbs_g ?? 0),
+              fat:
+                sum.fat + Number(item.fat_g ?? 0),
+            }),
+            {
+              consumed: 0,
+              protein: 0,
+              carbs: 0,
+              fat: 0,
+            }
+          );
+
+          // Count unique meal categories
+          const mealsEaten = new Set(
+            logs.map((item) => item.meal_type)
+          ).size;
+
+          if (active) {
+            setNutrition({
+              ...totals,
+              mealsEaten,
+            });
+          }
         } catch (err) {
           if (active) {
             console.error("Home user error:", err);
-            setError("Unable to load your profile.");
+            setError("Unable to load your dashboard.");
           }
         } finally {
           if (active) {
@@ -128,8 +201,8 @@ if (active) {
     }, [])
   );
 
-  const remaining = data.goal - data.consumed;
-  const w = data.workout;
+  const remaining =
+    DAILY_CALORIE_GOAL - nutrition.consumed;
 
   const today = new Date().toLocaleDateString("en-US", {
     weekday: "long",
@@ -159,86 +232,97 @@ if (active) {
       </Text>
 
       <Text style={styles.subtitle}>{today}</Text>
+
       <View style={styles.profileCard}>
-  <Text style={styles.sectionTitle}>
-    My Fitness Profile
-  </Text>
+        <Text style={styles.sectionTitle}>
+          My Fitness Profile
+        </Text>
 
-  <Text>
-    Current Weight: {profile?.current_weight ?? "Not set"} lb
-  </Text>
+        <Text>
+          Current Weight: {profile?.current_weight ?? "Not set"} lb
+        </Text>
 
-  <Text>
-    Goal Weight: {profile?.goal_weight ?? "Not set"} lb
-  </Text>
+        <Text>
+          Goal Weight: {profile?.goal_weight ?? "Not set"} lb
+        </Text>
 
-  <Text>
-    Fitness Goal: {profile?.fitness_goal ?? "Not set"}
-  </Text>
+        <Text>
+          Fitness Goal: {profile?.fitness_goal ?? "Not set"}
+        </Text>
 
-  <Text>
-    Workout Days: {profile?.workout_days?.join(", ") || "Not set"}
-  </Text>
+        <Text>
+          Workout Days:{" "}
+          {profile?.workout_days?.join(", ") || "Not set"}
+        </Text>
 
-  <Text>
-    Gym Access: {
-      profile?.gym_access == null
-        ? "Not set"
-        : profile.gym_access
-        ? "Yes"
-        : "No"
-    }
-  </Text>
-</View>
+        <Text>
+          Gym Access:{" "}
+          {profile?.gym_access == null
+            ? "Not set"
+            : profile.gym_access
+            ? "Yes"
+            : "No"}
+        </Text>
+      </View>
 
       {error !== "" && (
         <Text style={styles.error}>{error}</Text>
       )}
 
-      <View style={styles.calorieCard}>
-        <View style={styles.ring} />
+      {nutritionError !== "" && (
+        <Text style={styles.error}>{nutritionError}</Text>
+      )}
 
-        <View style={styles.calorieText}>
-          <Text style={styles.calorieValue}>
-            {fmt(data.consumed)}
-          </Text>
+      {!error && !nutritionError && (
+        <>
+          <View style={styles.calorieCard}>
+            <View style={styles.ring} />
 
-          <Text style={styles.calorieSub}>
-            of {fmt(data.goal)} kcal consumed
-          </Text>
+            <View style={styles.calorieText}>
+              <Text style={styles.calorieValue}>
+                {fmt(nutrition.consumed)}
+              </Text>
 
-          <Text style={styles.calorieRemaining}>
-            {fmt(remaining)} remaining
-          </Text>
-        </View>
-      </View>
+              <Text style={styles.calorieSub}>
+                of {fmt(DAILY_CALORIE_GOAL)} kcal consumed
+              </Text>
 
-      <View style={styles.tileRow}>
-        <MacroTile
-          value={`${data.carbs}g`}
-          label="Carbs"
-        />
+              <Text style={styles.calorieRemaining}>
+                {remaining >= 0
+                  ? `${fmt(remaining)} remaining`
+                  : `${fmt(Math.abs(remaining))} over goal`}
+              </Text>
+            </View>
+          </View>
 
-        <MacroTile
-          value={`${data.fat}g`}
-          label="Fat"
-        />
+          <View style={styles.tileRow}>
+            <MacroTile
+              value={`${round(nutrition.carbs)}g`}
+              label="Carbs"
+            />
 
-        <MacroTile
-          value={`${data.protein}g`}
-          label="Protein"
-        />
-      </View>
+            <MacroTile
+              value={`${round(nutrition.fat)}g`}
+              label="Fat"
+            />
 
-      <View style={styles.mealsRow}>
-        <Text style={styles.mealsLabel}>
-          Meals eaten
-        </Text>
+            <MacroTile
+              value={`${round(nutrition.protein)}g`}
+              label="Protein"
+            />
+          </View>
 
-        <Text style={styles.mealsValue}>
-          {data.mealsEaten} of {data.mealsPlanned}
-        </Text>
-      </View>
+          <View style={styles.mealsRow}>
+            <Text style={styles.mealsLabel}>
+              Meal categories logged
+            </Text>
+
+            <Text style={styles.mealsValue}>
+              {nutrition.mealsEaten} of {MEALS_PLANNED}
+            </Text>
+          </View>
+        </>
+      )}
 
       <Text style={styles.sectionTitle}>
         Today’s workout
@@ -246,11 +330,11 @@ if (active) {
 
       <View style={styles.workoutCard}>
         <Text style={styles.workoutName}>
-          {w.name}
+          Workout summary
         </Text>
 
         <Text style={styles.workoutMeta}>
-          {w.minutes} min • {w.exercises} exercises • {w.level}
+          Visit the Exercises tab to view workouts.
         </Text>
       </View>
     </ScrollView>
@@ -259,11 +343,12 @@ if (active) {
 
 const styles = StyleSheet.create({
   profileCard: {
-  backgroundColor: "#efefef",
-  borderRadius: 12,
-  padding: 16,
-  marginTop: 20,
-},
+    backgroundColor: "#efefef",
+    borderRadius: 12,
+    padding: 16,
+    marginTop: 20,
+  },
+
   screen: {
     flex: 1,
     backgroundColor: "#fafafa",

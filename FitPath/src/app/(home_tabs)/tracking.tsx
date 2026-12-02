@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -281,33 +282,46 @@ export default function Tracking() {
 
   // Delete a logged food.
   async function deleteFood(id: string) {
-    Alert.alert(
-      "Remove food",
-      "Are you sure you want to remove this food?",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Remove",
-          style: "destructive",
-          onPress: async () => {
-            const { error } = await supabase
-              .from("food_logs")
-              .delete()
-              .eq("id", id);
+  const removeFood = async () => {
+    const { error } = await supabase
+      .from("food_logs")
+      .delete()
+      .eq("id", id);
 
-            if (error) {
-              Alert.alert("Error", "Unable to remove food.");
-              return;
-            }
+    if (error) {
+      setError("Unable to remove food.");
+      return;
+    }
 
-            setLogs((previous) =>
-              previous.filter((item) => item.id !== id)
-            );
-          }
-        }
-      ]
+    setLogs((previous) =>
+      previous.filter((item) => item.id !== id)
     );
+
+    setError("");
+  };
+
+  // Web confirmation
+  if (Platform.OS === "web") {
+    if (window.confirm("Are you sure you want to remove this food?")) {
+      await removeFood();
+    }
+    return;
   }
+
+  // Android and iOS confirmation
+  Alert.alert(
+    "Remove food",
+    "Are you sure you want to remove this food?",
+    [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Remove",
+        style: "destructive",
+        onPress: removeFood
+      }
+    ]
+  );
+}
 
   // Daily totals.
   const totals = logs.reduce(

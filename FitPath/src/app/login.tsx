@@ -1,4 +1,3 @@
-
 import { useState } from "react";
 import {
   View,
@@ -36,6 +35,7 @@ export default function Login() {
     setLoading(true);
 
     try {
+      // Authenticate the user
       const { data, error } =
         await supabase.auth.signInWithPassword({
           email: cleanEmail,
@@ -52,7 +52,42 @@ export default function Login() {
         return;
       }
 
-      router.replace("/(home_tabs)/home");
+      // Retrieve the user's fitness profile
+      const {
+        data: profile,
+        error: profileError,
+      } = await supabase
+        .from("profiles")
+        .select(
+          "fitness_goal, current_weight, goal_weight, gym_access, workout_days"
+        )
+        .eq("id", data.user.id)
+        .maybeSingle();
+
+      if (profileError) {
+        console.error("Profile lookup error:", profileError);
+        setMessage("Unable to load your fitness profile.");
+        return;
+      }
+
+      // Determine whether onboarding is complete
+      const onboardingComplete =
+        profile !== null &&
+        !!profile.fitness_goal &&
+        profile.current_weight != null &&
+        profile.goal_weight != null &&
+        profile.gym_access != null &&
+        Array.isArray(profile.workout_days) &&
+        profile.workout_days.length > 0;
+
+      // Returning user
+      if (onboardingComplete) {
+        router.replace("/(home_tabs)/home");
+      } else {
+        // New user or incomplete fitness profile
+        router.replace("/fitness-goal");
+      }
+
     } catch (error) {
       console.error("Login error:", error);
       setMessage(
